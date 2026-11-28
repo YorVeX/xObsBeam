@@ -1,30 +1,31 @@
-# Build QoirLib as a shared library.
-# - On Linux:   produces libQoirLib.so
-# - On macOS:   produces libQoirLib.dylib
-# The ARCH variable can be set to pass an explicit -arch flag (e.g. ARCH=arm64 or ARCH=x86_64)
-# so that the universal build script can compile each architecture separately before combining
-# them with lipo.
+# Native outputs are isolated by architecture; checked-in prebuilts are updated
+# only by an explicit update script.
 
 UNAME_S := $(shell uname -s)
+BUILD_DIRECTORY ?= build/$(if $(ARCH),$(ARCH),native)
+MACOSX_DEPLOYMENT_TARGET ?= 12.0
 ifeq ($(UNAME_S),Darwin)
   EXTENSION := .dylib
-  OUTPUT := libQoirLib$(EXTENSION)
   # Apple clang does not support -static-libgcc / -static-libstdc++ the same way GCC does;
   # using -fvisibility=hidden by default and exporting only the DLL_EXPORT-marked symbols.
   ARCH_FLAG := $(if $(ARCH),-arch $(ARCH),)
-  CXXFLAGS := -O3 -fvisibility=hidden $(ARCH_FLAG)
-  LDFLAGS := -shared $(ARCH_FLAG)
+  CXXFLAGS := -O3 -fvisibility=hidden $(ARCH_FLAG) -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)
+  LDFLAGS := -dynamiclib $(ARCH_FLAG) -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET) -Wl,-install_name,@rpath/libQoirLib.dylib
 else
   EXTENSION := .so
-  OUTPUT := libQoirLib$(EXTENSION)
-  CXXFLAGS := -O3 -static-libgcc -fvisibility=hidden -static-libstdc++
+  CXXFLAGS := -O3 -fPIC -static-libgcc -fvisibility=hidden -static-libstdc++
   LDFLAGS := -shared
 endif
 
-all: $(OUTPUT)
+OUTPUT := $(BUILD_DIRECTORY)/libQoirLib$(EXTENSION)
 
-$(OUTPUT):
-	$(CXX) $(CXXFLAGS) $(LDFLAGS) QoirLib.cpp -o $(OUTPUT)
+.PHONY: all library clean
+all: library
+library: $(OUTPUT)
+
+$(OUTPUT): QoirLib.cpp QoirLib.h makefile
+	@mkdir -p "$(@D)"
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) QoirLib.cpp -o "$@"
 
 clean:
-	rm -f libQoirLib.so libQoirLib.dylib
+	rm -f "$(OUTPUT)"

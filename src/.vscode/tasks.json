@@ -2,6 +2,27 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "update native libraries (macos-all)",
+      "type": "shell",
+      "command": "bash",
+      "args": ["${workspaceFolder}/scripts/update-native-libs-macos.sh", "all"],
+      "problemMatcher": []
+    },
+    {
+      "label": "update native libraries (osx-arm64)",
+      "type": "shell",
+      "command": "bash",
+      "args": ["${workspaceFolder}/scripts/update-native-libs-macos.sh", "osx-arm64"],
+      "problemMatcher": []
+    },
+    {
+      "label": "update native libraries (osx-x64)",
+      "type": "shell",
+      "command": "bash",
+      "args": ["${workspaceFolder}/scripts/update-native-libs-macos.sh", "osx-x64"],
+      "problemMatcher": []
+    },
+    {
       "label": "publish (win-x64)",
       "command": "dotnet",
       "type": "process",

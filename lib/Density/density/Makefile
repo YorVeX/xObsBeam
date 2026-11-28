@@ -34,13 +34,13 @@
 
 recursive_wildcard=$(wildcard $1$2) $(foreach d,$(wildcard $1*),$(call recursive_wildcard,$d/,$2))
 
-UPDATE_SUBMODULES := $(shell git submodule update --init --recursive)
-
 TARGET = libdensity
 CFLAGS = -O3 -ffast-math -flto -std=c99 -Wall -MD
 LFLAGS = -flto
+SHARED_LFLAGS = -static-libgcc -static-libstdc++ -shared
 
-BUILD_DIRECTORY = build
+BUILD_DIRECTORY ?= build/$(if $(ARCH),$(ARCH),native)
+MACOSX_DEPLOYMENT_TARGET ?= 12.0
 DENSITY_BUILD_DIRECTORY = $(BUILD_DIRECTORY)/density
 SRC_DIRECTORY = src
 
@@ -95,6 +95,9 @@ else
 	UNAME_S := $(shell uname -s)
 	ifeq ($(UNAME_S),Darwin)
 		EXTENSION = .dylib
+		CFLAGS += -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)
+		LFLAGS += -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)
+		SHARED_LFLAGS = -dynamiclib -Wl,-install_name,@rpath/$(TARGET)$(EXTENSION)
 	else
 		EXTENSION = .so
 	endif
@@ -114,62 +117,41 @@ else
 endif
 STATIC_EXTENSION = .a
 
-DEPS=$(wildcard *.d)
 DENSITY_SRC = $(call recursive_wildcard,$(SRC_DIRECTORY)/,*.c)
 DENSITY_OBJ = $(patsubst $(SRC_DIRECTORY)%.c, $(DENSITY_BUILD_DIRECTORY)%.o, $(DENSITY_SRC))
 
-.PHONY: pre-compile post-compile pre-link post-link library benchmark
+.PHONY: library benchmark clean
 
 all: benchmark
 
-$(DENSITY_BUILD_DIRECTORY)/%.o: $(SRC_DIRECTORY)/%.c
+$(DENSITY_BUILD_DIRECTORY)/%.o: $(SRC_DIRECTORY)/%.c Makefile
 	@mkdir -p "$(@D)"
 	$(CC) $(CFLAGS) -c $< -o $@
 
-pre-compile:
-	@echo ${bold}Compiling Density${normal} ...
+# Link objects directly, rather than the static archive, to retain public exports.
+# macOS uses a relocatable install name and the same deployment target at compile
+# and link time.
 
-compile: pre-compile $(DENSITY_OBJ)
+$(BUILD_DIRECTORY)/$(TARGET)$(STATIC_EXTENSION): $(DENSITY_OBJ)
+	$(AR) crs "$@" $(DENSITY_OBJ)
 
-post-compile: compile
-	@echo Done.
-	@echo
+$(BUILD_DIRECTORY)/$(TARGET)$(EXTENSION): $(DENSITY_OBJ)
+	$(CC) $(LFLAGS) -fvisibility=default $(SHARED_LFLAGS) -o "$@" $(DENSITY_OBJ)
 
-pre-link : post-compile
-	@echo ${bold}Linking Density as a library${normal} ...
-
-# Compared to the original the link flags in the following section have been changed as follows to link
-# based on the objects and not on the static lib (otherwise the necessary function exports are missing):
-# old: $(CC) $(LFLAGS) -shared -o $(BUILD_DIRECTORY)/$(TARGET)$(EXTENSION) $(BUILD_DIRECTORY)/$(TARGET)$(STATIC_EXTENSION)
-# new: $(CC) $(LFLAGS) -fvisibility=default -static-libgcc $(if $(filter Darwin,$(UNAME_S)),,-static-libstdc++) -shared -o $(BUILD_DIRECTORY)/$(TARGET)$(EXTENSION) $(DENSITY_OBJ)
-
-link: pre-link $(DENSITY_OBJ)
-	$(AR) crs $(BUILD_DIRECTORY)/$(TARGET)$(STATIC_EXTENSION) $(DENSITY_OBJ)
-	$(CC) $(LFLAGS) -fvisibility=default $(if $(filter Darwin,$(UNAME_S)),,-static-libgcc -static-libstdc++) -shared -o $(BUILD_DIRECTORY)/$(TARGET)$(EXTENSION) $(DENSITY_OBJ)
-
-post-link: link
-	@echo Done.
-	@echo
-	@echo Static library file : ${bold}$(BUILD_DIRECTORY)$(SEPARATOR)$(TARGET)$(STATIC_EXTENSION)${normal}
-	@echo Dynamic library file : ${bold}$(BUILD_DIRECTORY)$(SEPARATOR)$(TARGET)$(EXTENSION)${normal}
-	@echo
-
-$(BUILD_DIRECTORY)/$(TARGET)$(EXTENSION): post-link
-
-library: post-link
+library: $(BUILD_DIRECTORY)/$(TARGET)$(EXTENSION) $(BUILD_DIRECTORY)/$(TARGET)$(STATIC_EXTENSION)
 
 benchmark: library
-	@$(MAKE) -C benchmark/
+	git submodule update --init --recursive
+	@$(MAKE) -C benchmark/ BUILD_DIRECTORY="$(abspath $(BUILD_DIRECTORY))"
 	@echo Please type ${bold}$(BUILD_DIRECTORY)$(SEPARATOR)benchmark$(BENCHMARK_EXTENSION)${normal} to launch the benchmark binary.
 	@echo
 
 clean:
-	@$(MAKE) -C benchmark/ clean
 	@echo ${bold}Cleaning Density build files${normal} ...
 	@rm -f $(DENSITY_OBJ)
 	@rm -f $(BUILD_DIRECTORY)/$(TARGET)$(EXTENSION)
 	@rm -f $(BUILD_DIRECTORY)/$(TARGET)$(STATIC_EXTENSION)
-	@rm -f $(DEPS)
+	@rm -f $(DENSITY_OBJ:.o=.d)
 	@echo Done.
 	@echo
 

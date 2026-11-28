@@ -12,6 +12,9 @@ Unicode true
 !delfile "${MYINCFILE}"
 !define APPDISPLAYNAME "${APPNAME} OBS Plugin"
 
+; Require every native codec from the shared inventory in the publish output.
+!system 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "native-codecs.ps1" -RuntimeIdentifier win-x64 -Action Validate -SourceDirectory "..\publish\win-x64"' = 0
+
 ; Automatically detect the version of the library in the publish folder to use it as the app version
 !getdllversion "..\publish\win-x64\${APPNAME}.dll" ver
 !define VERSION "${ver1}.${ver2}.${ver3}.${ver4}"
@@ -98,9 +101,6 @@ Section "${APPDISPLAYNAME}" Section1
 	; Set Section Files and Shortcuts
 	SetOutPath "$INSTDIR\obs-plugins\64bit\"
 	File /r "..\publish\win-x64\*.*" ; DLL and PDB file
-	File "..\..\lib\Density\binaries\win-x64\density.dll" ; Density library file
-	File "..\..\lib\QoirLib\binaries\win-x64\QoirLib.dll" ; QOIR library file
-	File "..\..\lib\libjpeg-turbo\binaries\win-x64\turbojpeg.dll" ; libjpeg-turbo library file
 
 	SetOutPath "$INSTDIR\data\obs-plugins\${APPNAME}\locale\"
 	File /r "..\locale\*.*" ; locale files

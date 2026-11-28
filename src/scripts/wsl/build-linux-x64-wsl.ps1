@@ -1,3 +1,4 @@
+$ErrorActionPreference = 'Stop'
 $WSL_DISTRO = "Ubuntu-22.04"
 $BuildFolderFromLinux = "/build-net"
 $BuildFolderFromWindows = "\\wsl.localhost\$WSL_DISTRO\build-net"
@@ -36,7 +37,7 @@ robocopy.exe $sourcePath "$BuildFolderFromWindows\$ProjectName" *.cs *.csproj
 robocopy.exe "$sourcePath\ClangSharpAttributes" "$BuildFolderFromWindows\$ProjectName\ClangSharpAttributes" *.cs *.csproj
 
 # Run the build.
-wsl -d $WSL_DISTRO dotnet publish "$BuildFolderFromLinux/$ProjectName" -c Release -o "$BuildFolderFromLinux/$ProjectName/publish" -r linux-x64 /p:NativeLib=Shared /p:SelfContained=true
+wsl -d $WSL_DISTRO dotnet publish "$BuildFolderFromLinux/$ProjectName" -c Release -o "$BuildFolderFromLinux/$ProjectName/publish" -r linux-x64 /p:NativeLib=Shared /p:SelfContained=true /p:CopyNativeCodecs=false
 if ($LASTEXITCODE -ne 0) {
 	Write-Host "`nBuild failed with exit code $LASTEXITCODE" -ForegroundColor Red
 	pause
@@ -51,6 +52,9 @@ if (-not $publishDir) {
 }
 Copy-Item -Path "$BuildFolderFromWindows\$ProjectName\publish\*" -Destination $publishDir -Force
 
+# The relocated WSL build has no lib/ tree. Copy the shared inventory on Windows.
+& "$scriptDir\..\native-codecs.ps1" -RuntimeIdentifier linux-x64 -DestinationPath $publishDir
+
 # Create release structure.
 $releaseBase = Join-Path $scriptDir "..\..\release\linux-x64-glibc-2.35\.config\obs-studio\plugins\$ProjectName"
 $releaseBinDir = Join-Path $releaseBase "bin\64bit"
@@ -64,11 +68,6 @@ Remove-Item -Path "$releaseLocaleDir\*" -Force -Recurse -ErrorAction SilentlyCon
 Copy-Item -Path "$publishDir\*" -Destination $releaseBinDir -Force
 $localeSource = Join-Path $scriptDir "..\..\locale"
 Copy-Item -Path "$localeSource\*" -Destination $releaseLocaleDir -Force
-
-# Copy extra binaries to the release structure
-$libBase = Join-Path $scriptDir "..\..\..\lib"
-Copy-Item -Path "$libBase\QoirLib\binaries\linux-x64-glibc-2.35\libQoirLib.so" -Destination $releaseBinDir -Force
-Copy-Item -Path "$libBase\Density\binaries\linux-x64-glibc-2.35\libdensity.so" -Destination $releaseBinDir -Force
 
 # Final cleanup in WSL
 wsl -d $WSL_DISTRO rm -Rf "$BuildFolderFromLinux/$ProjectName/*"

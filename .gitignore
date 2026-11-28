@@ -57,6 +57,8 @@ dlldata.c
 # Native library build artifacts (produced by make in lib/ source dirs)
 # Only the contents of the binaries/ subfolders are tracked as prebuilt outputs.
 /lib/QoirLib/libQoirLib.so
+/lib/QoirLib/libQoirLib.dylib
+/lib/QoirLib/build/
 /lib/Density/density/build/
 
 # Benchmark Results

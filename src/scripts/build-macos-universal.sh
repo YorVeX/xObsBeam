@@ -2,25 +2,25 @@
 # Build macOS Universal Binary (.plugin bundle) for xObsBeam
 # Creates a single .plugin that contains both arm64 and x86_64 architectures.
 #
-# This script builds the .NET NativeAOT plugin and the bundled native libraries
-# (QoirLib, density) for both architectures, then combines them with lipo into
+# This script builds the .NET NativeAOT plugin for both architectures and
+# combines it and the checked-in native codec prebuilts with lipo into
 # universal binaries. libjpeg-turbo (turbojpeg) is NOT bundled; it is expected to
 # be installed via Homebrew (brew install libjpeg-turbo) on the target machine.
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$(dirname "$SCRIPT_DIR")"
 PROJECT_ROOT="$(dirname "$SRC_DIR")"
 OUTPUT_DIR="$SRC_DIR/publish"
-LIB_DIR="$PROJECT_ROOT/lib"
+source "$SCRIPT_DIR/native-codecs.sh"
 PLUGIN_NAME="xObsBeam"
 # xObsBeam uses <VersionPrefix> in the csproj (not <AssemblyVersion> like the reference project)
 VERSION=$(grep -o '<VersionPrefix>[^<]*' "$SRC_DIR/xObsBeam.csproj" | sed 's/<VersionPrefix>//')
 
 echo "=== Building $PLUGIN_NAME v$VERSION for macOS Universal ==="
-echo "Setting MACOS_DEPLOYMENT_TARGET=12.0"
-export MACOS_DEPLOYMENT_TARGET=12.0
+echo "Setting MACOSX_DEPLOYMENT_TARGET=12.0"
+export MACOSX_DEPLOYMENT_TARGET=12.0
 
 # 1. Build for arm64
 echo ""
@@ -47,21 +47,15 @@ lipo -create \
 echo "Universal plugin binary created: $UNIVERSAL_DIR/$PLUGIN_NAME.dylib"
 lipo -info "$UNIVERSAL_DIR/$PLUGIN_NAME.dylib"
 
-# Combine QoirLib
-lipo -create \
-  "$OUTPUT_DIR/osx-arm64/libQoirLib.dylib" \
-  "$OUTPUT_DIR/osx-x64/libQoirLib.dylib" \
-  -output "$UNIVERSAL_DIR/libQoirLib.dylib"
-echo "Universal QoirLib binary created: $UNIVERSAL_DIR/libQoirLib.dylib"
-lipo -info "$UNIVERSAL_DIR/libQoirLib.dylib"
-
-# Combine density
-lipo -create \
-  "$OUTPUT_DIR/osx-arm64/libdensity.dylib" \
-  "$OUTPUT_DIR/osx-x64/libdensity.dylib" \
-  -output "$UNIVERSAL_DIR/libdensity.dylib"
-echo "Universal density binary created: $UNIVERSAL_DIR/libdensity.dylib"
-lipo -info "$UNIVERSAL_DIR/libdensity.dylib"
+# Combine the native codec files listed in the shared inventory.
+native_paths=$(native_codec_paths osx-arm64)
+while IFS= read -r relative; do
+  filename="${relative##*/}"
+  lipo -create "$OUTPUT_DIR/osx-arm64/$filename" "$OUTPUT_DIR/osx-x64/$filename" \
+    -output "$UNIVERSAL_DIR/$filename"
+  validate_macos_binary "$UNIVERSAL_DIR/$filename" "x86_64 arm64"
+done <<< "$native_paths"
+validate_macos_binary "$UNIVERSAL_DIR/$PLUGIN_NAME.dylib" "x86_64 arm64"
 
 # 4. Create staging directory (browsable plain files, not a .plugin bundle)
 echo ""
@@ -80,8 +74,9 @@ mkdir -p "$BUNDLE_DATA_DIR/locale"
 cp "$UNIVERSAL_DIR/$PLUGIN_NAME.dylib" "$BUNDLE_BIN_DIR/$PLUGIN_NAME"
 
 # Copy the bundled universal native libraries
-cp "$UNIVERSAL_DIR/libQoirLib.dylib" "$BUNDLE_BIN_DIR/"
-cp "$UNIVERSAL_DIR/libdensity.dylib" "$BUNDLE_BIN_DIR/"
+while IFS= read -r relative; do
+  cp "$UNIVERSAL_DIR/${relative##*/}" "$BUNDLE_BIN_DIR/"
+done <<< "$native_paths"
 
 # Copy locale files
 if [ -d "$SRC_DIR/locale" ]; then

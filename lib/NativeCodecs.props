@@ -1,0 +1,15 @@
+<Project>
+  <!-- Paths are relative to lib/. Keep one entry per bundled library and RID.
+       turbojpeg remains an external dependency on Linux and macOS. -->
+  <ItemGroup>
+    <NativeCodec Include="QoirLib/binaries/win-x64/QoirLib.dll" Rid="win-x64" ImportName="QoirLib" />
+    <NativeCodec Include="Density/binaries/win-x64/density.dll" Rid="win-x64" ImportName="density" />
+    <NativeCodec Include="libjpeg-turbo/binaries/win-x64/turbojpeg.dll" Rid="win-x64" ImportName="turbojpeg" />
+    <NativeCodec Include="QoirLib/binaries/linux-x64-glibc-2.35/libQoirLib.so" Rid="linux-x64" ImportName="QoirLib" />
+    <NativeCodec Include="Density/binaries/linux-x64-glibc-2.35/libdensity.so" Rid="linux-x64" ImportName="density" />
+    <NativeCodec Include="QoirLib/binaries/osx-arm64/libQoirLib.dylib" Rid="osx-arm64" ImportName="QoirLib" />
+    <NativeCodec Include="Density/binaries/osx-arm64/libdensity.dylib" Rid="osx-arm64" ImportName="density" />
+    <NativeCodec Include="QoirLib/binaries/osx-x64/libQoirLib.dylib" Rid="osx-x64" ImportName="QoirLib" />
+    <NativeCodec Include="Density/binaries/osx-x64/libdensity.dylib" Rid="osx-x64" ImportName="density" />
+  </ItemGroup>
+</Project>

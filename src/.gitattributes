@@ -1,0 +1,2 @@
+# Force LF for shell scripts so they work on macOS/Linux regardless of editor settings
+*.sh text eol=lf

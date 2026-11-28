@@ -22,4 +22,11 @@
     <PackageReference Include="K4os.Compression.LZ4" Version="1.3.6" />
   </ItemGroup>
 
+  <!-- keep the standalone codec test harness out of the plugin build -->
+  <ItemGroup>
+    <Compile Remove="test/**/*.cs" />
+  </ItemGroup>
+
+  <!-- WSL's relocated source-only build copies prebuilts on the Windows side. -->
+  <Import Project="../lib/NativeCodecs.targets" Condition="'$(CopyNativeCodecs)' != 'false'" />
 </Project>

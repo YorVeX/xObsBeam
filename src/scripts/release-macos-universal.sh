@@ -6,10 +6,11 @@
 # universal native libraries (libQoirLib.dylib, libdensity.dylib). libjpeg-turbo
 # (turbojpeg) is NOT bundled; it must be installed via Homebrew on the target.
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$(dirname "$SCRIPT_DIR")"
+source "$SCRIPT_DIR/native-codecs.sh"
 OUTPUT_DIR="$SRC_DIR/publish"
 PLUGIN_NAME="xObsBeam"
 # xObsBeam uses <VersionPrefix> in the csproj (not <AssemblyVersion> like the reference project)
@@ -33,21 +34,18 @@ if [ ! -f "$STAGING_ROOT/bin/$PLUGIN_NAME" ]; then
   echo "ERROR: Plugin binary not found at $STAGING_ROOT/bin/$PLUGIN_NAME"
   exit 1
 fi
-if [ ! -f "$STAGING_ROOT/bin/libQoirLib.dylib" ]; then
-  echo "ERROR: QoirLib native library not found at $STAGING_ROOT/bin/libQoirLib.dylib"
-  exit 1
-fi
-if [ ! -f "$STAGING_ROOT/bin/libdensity.dylib" ]; then
-  echo "ERROR: density native library not found at $STAGING_ROOT/bin/libdensity.dylib"
-  exit 1
-fi
+native_paths=$(native_codec_paths osx-arm64)
+while IFS= read -r relative; do
+  validate_macos_binary "$STAGING_ROOT/bin/${relative##*/}" "x86_64 arm64"
+done <<< "$native_paths"
+validate_macos_binary "$STAGING_ROOT/bin/$PLUGIN_NAME" "x86_64 arm64"
 
 # Create release directory
 mkdir -p "$RELEASE_DIR"
 
 # Create the .plugin bundle from staging files
 echo ""
-echo "[1/5] Creating .plugin bundle from staging..."
+echo "[1/4] Creating .plugin bundle from staging..."
 BUNDLE_DIR="$RELEASE_DIR/$PLUGIN_NAME.plugin"
 rm -rf "$BUNDLE_DIR"
 mkdir -p "$BUNDLE_DIR/Contents/MacOS"
@@ -57,8 +55,9 @@ mkdir -p "$BUNDLE_DIR/Contents/Resources/locale"
 cp "$STAGING_ROOT/bin/$PLUGIN_NAME" "$BUNDLE_DIR/Contents/MacOS/$PLUGIN_NAME"
 
 # Copy the bundled native libraries next to the plugin binary
-cp "$STAGING_ROOT/bin/libQoirLib.dylib" "$BUNDLE_DIR/Contents/MacOS/"
-cp "$STAGING_ROOT/bin/libdensity.dylib" "$BUNDLE_DIR/Contents/MacOS/"
+while IFS= read -r relative; do
+  cp "$STAGING_ROOT/bin/${relative##*/}" "$BUNDLE_DIR/Contents/MacOS/"
+done <<< "$native_paths"
 
 # Copy locale files
 if [ -d "$STAGING_ROOT/data/locale" ]; then
@@ -68,6 +67,18 @@ fi
 # Copy Info.plist from staging into the bundle
 cp "$STAGING_ROOT/Info.plist" "$BUNDLE_DIR/Contents/Info.plist"
 echo "Info.plist copied from staging"
+
+# Strip extended attributes (quarantine, Finder metadata, etc.) so pkgbuild does
+# not serialize them as AppleDouble (._*) entries in the .pkg payload.
+if command -v xattr &>/dev/null; then
+  xattr -cr "$BUNDLE_DIR" 2>/dev/null || true
+fi
+# Remove any stray AppleDouble files, just in case (e.g. when staging came from
+# a non-APFS volume)
+if command -v dot_clean &>/dev/null; then
+  dot_clean -m "$BUNDLE_DIR" 2>/dev/null || true
+fi
+find "$BUNDLE_DIR" -name '._*' -delete 2>/dev/null || true
 
 echo "Plugin bundle created: $BUNDLE_DIR"
 
@@ -87,18 +98,9 @@ else
   echo "  ✗ Plugin binary missing!"
   exit 1
 fi
-if [ -f "$BUNDLE_DIR/Contents/MacOS/libQoirLib.dylib" ]; then
-  echo "  ✓ QoirLib native library found"
-else
-  echo "  ✗ QoirLib native library missing!"
-  exit 1
-fi
-if [ -f "$BUNDLE_DIR/Contents/MacOS/libdensity.dylib" ]; then
-  echo "  ✓ density native library found"
-else
-  echo "  ✗ density native library missing!"
-  exit 1
-fi
+while IFS= read -r relative; do
+  validate_macos_binary "$BUNDLE_DIR/Contents/MacOS/${relative##*/}" "x86_64 arm64"
+done <<< "$native_paths"
 if [ -d "$BUNDLE_DIR/Contents/Resources/locale" ] && [ "$(ls -A "$BUNDLE_DIR/Contents/Resources/locale/" 2>/dev/null)" ]; then
   echo "  ✓ Locale files found"
 else
@@ -111,7 +113,7 @@ find "$BUNDLE_DIR" -type f | sort
 
 # 2. Create .tar.xz archive (for manual installation)
 echo ""
-echo "[2/5] Creating .tar.xz archive..."
+echo "[2/4] Creating .tar.xz archive..."
 
 # Create a temp directory with the plugin bundle wrapped in a PLUGIN_NAME folder
 TAR_TEMP_DIR="$OUTPUT_DIR/macos-universal/_tar_temp"
@@ -131,11 +133,11 @@ ls -lh "$RELEASE_DIR/$PACKAGE_NAME.tar.xz"
 # Verify tar contents
 echo ""
 echo "Verifying .tar.xz contents:"
-tar -tJf "$RELEASE_DIR/$PACKAGE_NAME.tar.xz" | head -30
+tar -tJf "$RELEASE_DIR/$PACKAGE_NAME.tar.xz" | sed -n '1,30p'
 
 # 3. Create .pkg installer (requires pkgbuild, macOS only)
 echo ""
-echo "[3/5] Creating .pkg installer..."
+echo "[3/4] Creating .pkg installer..."
 if command -v pkgbuild &>/dev/null; then
   PKG_ROOT_DIR="$OUTPUT_DIR/macos-universal/_pkg_root"
   PKG_SCRIPTS_DIR="$OUTPUT_DIR/macos-universal/_pkg_scripts"
@@ -194,7 +196,7 @@ POSTINSTALLEOF
     pkgutil --check-signature "$RELEASE_DIR/$PACKAGE_NAME.pkg" 2>/dev/null || echo "  Note: Package is not signed (Developer ID needed for signing)"
     echo ""
     echo "Package contents:"
-    pkgutil --payload-files "$RELEASE_DIR/$PACKAGE_NAME.pkg" | head -30
+    pkgutil --payload-files "$RELEASE_DIR/$PACKAGE_NAME.pkg" | sed -n '1,30p'
   fi
 else
   echo "WARNING: pkgbuild not found. Skipping .pkg creation."
@@ -202,7 +204,7 @@ fi
 
 # 5. Create uninstaller .pkg (separate identifier so postinstall can forget the installer receipt cleanly)
 echo ""
-echo "[5/5] Creating uninstaller .pkg..."
+echo "[4/4] Creating uninstaller .pkg..."
 if command -v pkgbuild &>/dev/null; then
   UNINSTALLER_DIR="$OUTPUT_DIR/macos-universal/_uninstaller_temp"
   UNINSTALLER_SCRIPTS_DIR="$UNINSTALLER_DIR/scripts"

@@ -1,0 +1,20 @@
+<Project>
+  <Import Project="NativeCodecs.props" />
+  <PropertyGroup>
+    <NativeCodecRoot>$(MSBuildThisFileDirectory)</NativeCodecRoot>
+    <NativeCodecRuntimeIdentifier Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</NativeCodecRuntimeIdentifier>
+    <NativeCodecRuntimeIdentifier Condition="'$(NativeCodecRuntimeIdentifier)' == ''">$(NETCoreSdkRuntimeIdentifier)</NativeCodecRuntimeIdentifier>
+  </PropertyGroup>
+  <ItemGroup>
+    <_NativeCodecForRuntime Include="@(NativeCodec->WithMetadataValue('Rid', '$(NativeCodecRuntimeIdentifier)'))" />
+    <_NativeCodecFile Include="@(_NativeCodecForRuntime->'$(NativeCodecRoot)%(Identity)')" />
+    <Content Include="@(_NativeCodecFile)" Link="%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="ValidateNativeCodecInputs" BeforeTargets="PrepareForBuild;ComputeFilesToPublish">
+    <Error Condition="'@(_NativeCodecFile)' == ''"
+           Text="No bundled native codecs are defined for $(NativeCodecRuntimeIdentifier) in lib/NativeCodecs.props." />
+    <Error Condition="!Exists('%(_NativeCodecFile.Identity)')"
+           Text="Missing native codec: %(_NativeCodecFile.Identity). Restore the checked-in prebuilts or run the explicit native-library update task." />
+  </Target>
+</Project>

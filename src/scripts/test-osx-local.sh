@@ -4,22 +4,24 @@
 # native libraries (libQoirLib.dylib, libdensity.dylib). libjpeg-turbo (turbojpeg)
 # is expected to be available via Homebrew on this machine.
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 SRC_DIR="$(dirname "$SCRIPT_DIR")"
 PROJECT_ROOT="$(dirname "$SRC_DIR")"
-LIB_DIR="$PROJECT_ROOT/lib"
+source "$SCRIPT_DIR/native-codecs.sh"
 
 echo "=== Deploying xObsBeam to OBS plugins folder for testing ==="
 
 # Detect architecture
 ARCH=$(uname -m)
 if [ "$ARCH" = "arm64" ]; then
-    BUILD_DIR="$SRC_DIR/publish/osx-arm64"
+    RID=osx-arm64
+    BUILD_DIR="$SRC_DIR/publish/$RID"
     echo "Detected Apple Silicon (ARM64)"
 elif [ "$ARCH" = "x86_64" ]; then
-    BUILD_DIR="$SRC_DIR/publish/osx-x64"
+    RID=osx-x64
+    BUILD_DIR="$SRC_DIR/publish/$RID"
     echo "Detected Intel (x64)"
 else
     echo "Unknown architecture: $ARCH"
@@ -47,8 +49,7 @@ cp "$BUILD_DIR/xObsBeam.dylib" "$OBS_PLUGINS_DIR/xObsBeam.plugin/Contents/MacOS/
 
 # Copy the bundled native libraries next to the plugin binary
 echo "Copying bundled native libraries (libQoirLib.dylib, libdensity.dylib)..."
-cp "$BUILD_DIR/libQoirLib.dylib" "$OBS_PLUGINS_DIR/xObsBeam.plugin/Contents/MacOS/"
-cp "$BUILD_DIR/libdensity.dylib" "$OBS_PLUGINS_DIR/xObsBeam.plugin/Contents/MacOS/"
+copy_native_codecs "$RID" "$OBS_PLUGINS_DIR/xObsBeam.plugin/Contents/MacOS" "$BUILD_DIR"
 
 # Copy locale files
 echo "Copying locale files..."
